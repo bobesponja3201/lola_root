@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#cfeaf7">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Lola">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<title>El perro pastor</title>
+<meta name="claude:search" content="Juego de pastoreo con dibujos sencillos en el que un perro empuja a cuatro vacas hasta meterla en un cercado. Se juega con el teclado, el ratón o el dedo, con ladridos y niveles cada vez más difíciles.">
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none}
+body{height:100dvh;background:#cfeaf7;color:#3b2f2a;font:16px/1.3 "Comic Sans MS","Chalkboard SE",ui-rounded,system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;gap:8px;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;
+padding:max(8px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left))}
+.bar{display:flex;gap:12px;justify-content:center;align-items:center;font-size:15px}
+button{font:inherit;color:inherit;background:#ffe08a;border:3px solid #3b2f2a;border-radius:12px;padding:6px 14px;cursor:pointer}
+#zona{flex:1;min-height:0;width:100%;display:flex;align-items:center;justify-content:center}
+canvas{display:block;border:4px solid #3b2f2a;border-radius:18px;background:#a8d66d}
+#ladra{width:96px;height:96px;border-radius:50%;font-size:20px;font-weight:700;flex:none}
+#ladra:active{transform:scale(.93)}
+.h{font-size:13px;text-align:center}
+#joy{position:fixed;width:100px;height:100px;margin:-50px;border:3px solid #3b2f2a;border-radius:50%;background:#fff5;pointer-events:none}
+#joy i{position:absolute;left:27px;top:27px;width:40px;height:40px;border-radius:50%;background:#ffe08a;border:3px solid #3b2f2a}
+[hidden]{display:none!important}
+@media (orientation:landscape) and (max-height:600px){
+  #ladra{position:fixed;right:max(12px,env(safe-area-inset-right));bottom:max(12px,env(safe-area-inset-bottom))}
+  .h{display:none}
+}
+</style>
+</head>
+<body>
+<div class="bar"><span id="info"></span><button id="otra">Reiniciar</button></div>
+<div id="zona"><canvas id="c" aria-label="Prado con un perro, cuatro vacas y un cercado"></canvas></div>
+<div class="h">Arrastra el dedo sobre el prado para mover a Lola</div>
+<button id="ladra">¡Guau!</button>
+<div id="joy" hidden><i></i></div>
+<script>
+const $=i=>document.getElementById(i),g=$('c').getContext('2d');
+const W=800,H=560,P={x1:520,x2:750,y1:160,y2:400},CY=280,RV=30,N=4,PLAZAS=[[608,215],[692,215],[608,345],[692,345]],TINTA='#3b2f2a';
+let nivel=1,perro,vacas,t,ganado,titulo=true,ladrido,recarga=0,joy=null,reloj=0,vertical=false,SW=800,SH=560;
+const teclas={};
+const flores=Array.from({length:40},(_,i)=>[(i*197+43)%W,(i*131+71)%H,['#fff','#ffd23f','#ff9ec4'][i%3]]);
+
+function puerta(){return Math.max(90,160-(nivel-1)*14)}
+function vallas(){
+  const h=puerta()/2,v=[[P.x1,P.y1,P.x2,P.y1],[P.x2,P.y1,P.x2,P.y2],[P.x2,P.y2,P.x1,P.y2],[P.x1,P.y2,P.x1,CY+h],[P.x1,CY-h,P.x1,P.y1]];
+  if(ganado)v.push([P.x1,CY-h,P.x1,CY+h]);
+  return v;
+}
+function empezar(){
+  perro={x:80,y:480,dir:1,paso:0};
+  vacas=Array.from({length:N},(_,i)=>({x:190+(i%2)*150+Math.random()*50,y:100+(i>>1)*240+Math.random()*80,dir:1,paso:0,vx:0,vy:0,paseo:Math.random()*6,susto:0,dentro:0,plaza:null}));
+  t=0;ganado=false;ladrido=0;
+}
+function ladrar(){
+  if(recarga>0||ganado||titulo)return;
+  ladrido=.5;recarga=1.5;
+  try{const a=ladrar.a=ladrar.a||new AudioContext(),o=a.createOscillator(),v=a.createGain(),n=a.currentTime;
+    o.type='sawtooth';o.frequency.setValueAtTime(420,n);o.frequency.exponentialRampToValueAtTime(130,n+.15);
+    v.gain.setValueAtTime(.12,n);v.gain.exponentialRampToValueAtTime(.001,n+.16);o.connect(v).connect(a.destination);o.start();o.stop(n+.17)}catch(e){}
+}
+const lim=(v,a,b)=>Math.max(a,Math.min(b,v));
+
+function paso(dt){
+  reloj+=dt;recarga-=dt;ladrido-=dt;
+  if(titulo)return;
+  let sx=!!(teclas.ArrowRight||teclas.KeyD)-!!(teclas.ArrowLeft||teclas.KeyA);
+  let sy=!!(teclas.ArrowDown||teclas.KeyS)-!!(teclas.ArrowUp||teclas.KeyW);
+  if(sx||sy){const l=Math.hypot(sx,sy);sx/=l;sy/=l}else if(joy){sx=joy.x;sy=joy.y}
+  if(sx||sy){
+    const dx=vertical?-sy:sx,dy=vertical?sx:sy;
+    perro.x=lim(perro.x+dx*210*dt,22,W-22);perro.y=lim(perro.y+dy*210*dt,22,H-22);
+    if(Math.abs(sx)>.2)perro.dir=Math.sign(sx);perro.paso+=dt*14*Math.hypot(sx,sy);
+  }
+  if(!ganado)t+=dt;
+
+  for(const vaca of vacas)mueveVaca(vaca,dt);
+  // las vacas sueltas no se montan unas encima de otras
+  const sueltas=vacas.filter(v=>!v.plaza);
+  for(let i=0;i<sueltas.length;i++)for(let j=i+1;j<sueltas.length;j++){
+    const a=sueltas[i],b=sueltas[j],x=b.x-a.x,y=b.y-a.y,l=Math.hypot(x,y)||1,e=(52-l)/2;
+    if(e>0){a.x-=x/l*e;a.y-=y/l*e;b.x+=x/l*e;b.y+=y/l*e}
+  }
+  sueltas.forEach(choca);
+  if(vacas.every(v=>v.plaza))ganado=true;
+}
+function choca(vaca){
+  vaca.x=lim(vaca.x,RV,W-RV);vaca.y=lim(vaca.y,RV,H-RV);
+  for(const [x1,y1,x2,y2] of vallas()){
+    const u=lim(((vaca.x-x1)*(x2-x1)+(vaca.y-y1)*(y2-y1))/((x2-x1)**2+(y2-y1)**2),0,1);
+    const cx=x1+u*(x2-x1),cy=y1+u*(y2-y1),ex=vaca.x-cx,ey=vaca.y-cy,l=Math.hypot(ex,ey);
+    if(l<RV&&l>0){vaca.x=cx+ex/l*RV;vaca.y=cy+ey/l*RV}
+  }
+}
+function mueveVaca(vaca,dt){
+  // una vaca guardada se va a su sitio al fondo del cercado y ya no sale
+  if(vaca.plaza){
+    const x=vaca.plaza[0]-vaca.x,y=vaca.plaza[1]-vaca.y,l=Math.hypot(x,y);
+    vaca.susto=0;
+    if(l>2){const p=Math.min(l,80*dt);vaca.x+=x/l*p;vaca.y+=y/l*p;vaca.paso+=p*.12;const h=vertical?y:x;if(Math.abs(h)>4)vaca.dir=Math.sign(h)}
+    return;
+  }
+  // la vaca huye del perro; si está lejos, pasea tranquila
+  const ax=vaca.x-perro.x,ay=vaca.y-perro.y,d=Math.hypot(ax,ay)||1,radio=ladrido>0?220:130;
+  let qx=0,qy=0;
+  vaca.susto=!ganado&&d<radio?1:0;
+  if(vaca.susto){
+    const v=(70+110*(1-d/radio))*(ladrido>0?1.35:1)*(1+(nivel-1)*.06);
+    qx=ax/d*v;qy=ay/d*v;
+    // evita quedarse atascada en los bordes del prado
+    if(vaca.x<90)qx+=(90-vaca.x);if(vaca.x>W-90)qx-=(vaca.x-(W-90));
+    if(vaca.y<90)qy+=(90-vaca.y);if(vaca.y>H-90)qy-=(vaca.y-(H-90));
+  }else{
+    vaca.paseo+=dt*.6;
+    if(Math.sin(vaca.paseo)>.5){qx=Math.cos(vaca.paseo*.7)*18;qy=Math.sin(vaca.paseo*1.3)*18}
+  }
+  const s=Math.min(1,dt*5);vaca.vx+=(qx-vaca.vx)*s;vaca.vy+=(qy-vaca.vy)*s;
+  vaca.x+=vaca.vx*dt;vaca.y+=vaca.vy*dt;choca(vaca);
+  const hv=vertical?vaca.vy:vaca.vx;if(Math.abs(hv)>8)vaca.dir=Math.sign(hv);
+  vaca.paso+=Math.hypot(vaca.vx,vaca.vy)*dt*.12;
+
+  const metida=vaca.x>P.x1+RV&&vaca.x<P.x2&&vaca.y>P.y1&&vaca.y<P.y2;
+  vaca.dentro=metida?vaca.dentro+dt:0;
+  if(vaca.dentro>.4){
+    const libres=PLAZAS.filter(p=>!vacas.some(v=>v.plaza===p));
+    vaca.plaza=libres.sort((a,b)=>b[0]-a[0]||Math.abs(a[1]-vaca.y)-Math.abs(b[1]-vaca.y))[0];
+  }
+}
+
+/* dibujos */
+function forma(c){g.fillStyle=c;g.fill();g.stroke()}
+function ov(x,y,rx,ry,c,a=0){g.beginPath();g.ellipse(x,y,rx,ry,a,0,7);forma(c)}
+function punto(x,y,r,c=TINTA){g.fillStyle=c;g.beginPath();g.arc(x,y,r,0,7);g.fill()}
+function linea(x1,y1,x2,y2,w,c){g.strokeStyle=c;g.lineWidth=w;g.beginPath();g.moveTo(x1,y1);g.lineTo(x2,y2);g.stroke()}
+function patas(xs,y,l,f,c){xs.forEach((x,i)=>{const o=Math.sin(f+(i%2)*Math.PI)*5;linea(x,y,x+o,y+l,10,TINTA);linea(x,y,x+o,y+l-2,5,c)})}
+const pos=(x,y)=>vertical?[y,W-x]:[x,y];
+function animal(a,fn){g.save();g.translate(...pos(a.x,a.y));g.fillStyle='rgba(0,0,0,.14)';g.beginPath();g.ellipse(0,30,30,7,0,0,7);g.fill();g.scale(a.dir,1);g.strokeStyle=TINTA;g.lineWidth=3;fn();g.restore()}
+
+function dibujaVaca(vaca){
+  animal(vaca,()=>{
+    patas([-22,-10,10,22],12,20,vaca.paso,'#fff');
+    g.lineWidth=3;g.beginPath();g.moveTo(-32,-6);g.quadraticCurveTo(-50,0,-44,18);g.stroke();punto(-44,19,4);
+    ov(0,0,35,24,'#fff');
+    g.save();g.beginPath();g.ellipse(0,0,33,22,0,0,7);g.clip();punto(-18,-10,12);punto(6,12,10);punto(2,-20,7);g.restore();
+    ov(19,-32,4,8,'#f4e3b0',-.5);ov(41,-32,4,8,'#f4e3b0',.5);
+    ov(14,-24,9,5,TINTA,.4);ov(46,-24,9,5,TINTA,-.4);
+    ov(30,-14,17,19,'#fff');ov(30,-2,14,10,'#ffb3bd');
+    punto(25,-2,2.5);punto(35,-2,2.5);
+    punto(24,-20,vaca.susto?4:3);punto(36,-20,vaca.susto?4:3);
+  });
+}
+function dibujaPerro(){
+  animal(perro,()=>{
+    patas([-14,-5,8,16],10,18,perro.paso,'#c98a4b');
+    g.strokeStyle=TINTA;g.lineWidth=3;
+    ov(-27,-9,13,5,'#c98a4b',.8+Math.sin(reloj*12)*.3);
+    ov(0,2,24,15,'#c98a4b');
+    ov(18,-14,15,14,'#c98a4b');ov(30,-9,11,8,'#f3d3a6');
+    ov(9,-15,7,14,'#7a4b28',.35);
+    punto(21,-18,2.8);punto(40,-11,4);
+    linea(30,-3,36,-3,2,TINTA);
+    if(ladrido>0)ov(31,0,4,6,'#ff7b8a');
+  });
+}
+function valla(x1,y1,x2,y2){
+  const n=Math.max(1,Math.round(Math.hypot(x2-x1,y2-y1)/46));
+  for(const o of[-14,0]){linea(x1,y1+o,x2,y2+o,9,TINTA);linea(x1,y1+o,x2,y2+o,5,'#d9a066')}
+  for(let i=0;i<=n;i++){const x=x1+(x2-x1)*i/n,y=y1+(y2-y1)*i/n;linea(x,y+8,x,y-22,13,TINTA);linea(x,y+8,x,y-22,8,'#b97a45')}
+}
+function texto(s,x,y,n){g.font='bold '+n+'px "Comic Sans MS","Chalkboard SE",system-ui';g.textAlign='center';g.lineWidth=6;g.strokeStyle='#fff';g.strokeText(s,x,y);g.fillStyle=TINTA;g.fillText(s,x,y)}
+function dibuja(){
+  g.setTransform(2,0,0,2,0,0);g.lineCap=g.lineJoin='round';
+  g.fillStyle='#a8d66d';g.fillRect(0,0,SW,SH);
+  const [ax,ay]=pos(P.x1,P.y1),[bx,by]=pos(P.x2,P.y2);
+  g.fillStyle='#c5e48d';g.fillRect(Math.min(ax,bx),Math.min(ay,by),Math.abs(bx-ax),Math.abs(by-ay));
+  for(const [x,y,c] of flores){const p=pos(x,y);punto(...p,4,c);punto(...p,1.5,'#e8892b')}
+  // lo que está más abajo se dibuja encima
+  const cosas=vallas().map(([a,b,c,d])=>{const p=pos(a,b),q=pos(c,d);return[Math.max(p[1],q[1]),()=>valla(...p,...q)]});
+  cosas.push(...vacas.map(v=>[pos(v.x,v.y)[1],()=>dibujaVaca(v)]),[pos(perro.x,perro.y)[1],dibujaPerro]);
+  cosas.sort((a,b)=>a[0]-b[0]).forEach(c=>c[1]());
+  const [px,py]=pos(perro.x,perro.y);
+  if(ladrido>0){texto('¡Guau!',px,py-42,26);g.strokeStyle='#fff';g.lineWidth=3;g.beginPath();g.arc(px,py,(.5-ladrido)*440,0,7);g.stroke()}
+  else vacas.forEach(v=>{if(v.susto){const [x,y]=pos(v.x,v.y);texto('¡Muu!',x,y-52,20)}});
+  const m=SW/2,a=vertical?420:64;
+  if(ganado){texto('¡Lola ha guardado',m,a,42);texto('todas las vacas!',m,a+48,42);texto('Toca para el siguiente nivel',m,a+92,26)}
+  if(titulo){g.fillStyle='rgba(255,255,255,.55)';g.fillRect(0,0,SW,SH);const c=SH/2-50;texto('¡Venga Lola!',m,c,72);texto('Mete las '+N+' vacas en el cercado',m,c+60,28);texto('Toca para empezar',m,c+115,30)}
+  $('info').textContent='Nivel '+nivel+' · Vacas '+vacas.filter(v=>v.plaza).length+'/'+N+' · '+t.toFixed(1)+' s';
+}
+function ajustar(){
+  const z=$('zona'),w=z.clientWidth,h=z.clientHeight;
+  vertical=h>w;SW=vertical?H:W;SH=vertical?W:H;
+  const c=$('c');if(c.width!==SW*2||c.height!==SH*2){c.width=SW*2;c.height=SH*2}
+  const k=Math.min((w-8)/SW,(h-8)/SH);
+  c.style.width=SW*k+8+'px';c.style.height=SH*k+8+'px';
+}
+new ResizeObserver(ajustar).observe($('zona'));ajustar();
+let antes=performance.now();
+function bucle(n){paso(Math.min(Math.max(0,(n-antes)/1000),.04));antes=n;dibuja();requestAnimationFrame(bucle)}
+const siguiente=()=>{nivel++;empezar()};
+addEventListener('keydown',e=>{
+  if(e.code==='Space'||e.code.startsWith('Arrow'))e.preventDefault();
+  if(titulo&&(e.code==='Enter'||e.code==='Space')){e.preventDefault();titulo=false}else if(e.code==='Space')ladrar();else if(e.code==='Enter'&&ganado){e.preventDefault();siguiente()}else teclas[e.code]=true;
+});
+addEventListener('keyup',e=>{teclas[e.code]=false;if(e.code==='Space')e.preventDefault()});
+const soltar=()=>{joy=null;$('joy').hidden=true};
+addEventListener('blur',()=>{for(const k in teclas)teclas[k]=false;soltar()});
+$('c').onpointerdown=e=>{
+  e.preventDefault();
+  if(titulo){titulo=false;return}
+  if(ganado){soltar();return siguiente()}
+  if(joy)return;
+  joy={id:e.pointerId,cx:e.clientX,cy:e.clientY,x:0,y:0};$('c').setPointerCapture(e.pointerId);
+  const j=$('joy');j.style.left=e.clientX+'px';j.style.top=e.clientY+'px';j.firstChild.style.transform='';j.hidden=false;
+};
+$('c').onpointermove=e=>{
+  if(!joy||e.pointerId!==joy.id)return;
+  const x=e.clientX-joy.cx,y=e.clientY-joy.cy,l=Math.hypot(x,y),f=l<8?0:Math.min(1,l/40)/l,r=l?Math.min(l,35)/l:0;
+  joy.x=x*f;joy.y=y*f;$('joy').firstChild.style.transform='translate('+x*r+'px,'+y*r+'px)';
+};
+$('c').onpointerup=$('c').onpointercancel=$('c').onlostpointercapture=e=>{if(joy&&e.pointerId===joy.id)soltar()};
+$('ladra').onpointerdown=e=>{e.preventDefault();ladrar()};
+$('otra').onclick=e=>{empezar();e.target.blur()};
+
+window.claude?.hot?.snapshot(()=>({nivel,titulo}));
+function arrancar(d){nivel=d?.nivel||1;titulo=d?.titulo??true;empezar();requestAnimationFrame(bucle)}
+window.claude?.hot?.ready?window.claude.hot.ready(arrancar):arrancar(window.claude?.hot?.data);
+
+if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
